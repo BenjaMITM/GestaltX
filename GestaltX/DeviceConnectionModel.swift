@@ -100,18 +100,18 @@ final class DeviceConnectionModel: ObservableObject {
                 let outcome = try await DeviceConsole.shared.runPairing(
                     bindAddr: "0.0.0.0", port: 0, name: "GestaltX", model: DeviceConsolePaths.hostModelName,
                     outPath: outPath, altIRKHex: altIRK,
-                    ready: { [weak self] serviceID, port, txt in
+                    ready: { serviceID, port, txt in
                         Task { @MainActor in
-                            self?.advertiser.publish(port: port, serviceID: serviceID, txt: txt)
+                            self.advertiser.publish(port: port, serviceID: serviceID, txt: txt)
                             DeviceConsoleBackgroundTask.shared.update(
                                 subtitle: L("Privacy & Security → Developer Mode"),
                                 fraction: 0.2)
                         }
                     },
-                    pin: { [weak self] value in
+                    pin: { value in
                         Task { @MainActor in
-                            self?.pin = value
-                            self?.state = .pairing
+                            self.pin = value
+                            self.state = .pairing
                             let formatted = PairingNotifier.formatted(value)
                             DeviceConsoleBackgroundTask.shared.update(
                                 subtitle: "\(L("Pairing Code")): \(formatted)",
