@@ -8,12 +8,12 @@
 
 static NSData *GXCopySection(const struct mach_header_64 *header, intptr_t slide,
                              const char *segment, const char *name, uint64_t *address) {
-    const struct section_64 *section = getsectbynamefromheader_64(header, segment, name);
-    if (!section || !section->size || section->size > 32 * 1024 * 1024) return nil;
-    uintptr_t start = (uintptr_t)section->addr + (uintptr_t)slide;
-    if (!start || start + section->size < start) return nil;
-    if (address) *address = start;
-    return [NSData dataWithBytes:(const void *)start length:(NSUInteger)section->size];
+    // getsectiondata() already returns the slid runtime address, so no slide math.
+    unsigned long size = 0;
+    void *data = getsectiondata(header, segment, name, &size);
+    if (!data || !size || size > 32 * 1024 * 1024) return nil;
+    if (address) *address = (uint64_t)(uintptr_t)data;
+    return [NSData dataWithBytes:data length:(NSUInteger)size];
 }
 
 NSDictionary<NSString *, id> *GXCopyMobileGestaltImage(void) {
