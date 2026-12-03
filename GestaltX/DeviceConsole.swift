@@ -82,9 +82,9 @@ final class DeviceConsole: @unchecked Sendable {
         #if GXDEVICECONSOLE
         let g = gx_session_begin()
         guard g != 0 else { throw DeviceConsoleError.busy }
-        lock.lock(); generation = g; lock.unlock()
-        defer { lock.lock(); if generation == g { generation = 0 }; lock.unlock() }
-
+        lock.withLock { generation = g }
+        defer { lock.withLock { if generation == g { generation = 0 } } }
+        
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let box = PairCallbackBox(ready: ready, pin: pin)
@@ -123,8 +123,8 @@ final class DeviceConsole: @unchecked Sendable {
         #if GXDEVICECONSOLE
         let g = gx_session_begin()
         guard g != 0 else { throw DeviceConsoleError.busy }
-        lock.lock(); generation = g; lock.unlock()
-        defer { lock.lock(); if generation == g { generation = 0 }; lock.unlock() }
+        lock.withLock { generation = g }
+        defer { lock.withLock { if generation == g { generation = 0 } } }
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
