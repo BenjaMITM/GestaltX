@@ -49,33 +49,32 @@ final class GestaltManager: ObservableObject {
             #else
             let target = (GestaltKeys.devicePath as NSString).deletingLastPathComponent
             let signedGroups = GXEntitlementsReader.usableAppGroups()
-            guard !signedGroups.isEmpty else {
-                throw GestaltFailure("The signed app has no usable App Group. Enable its App Group capability and sign it again.")
-            }
-            // Re-signed certificates often carry several App Groups and only some of
-            // them hold a usable container, so try each one instead of trusting one.
+            // worse_query tries a hardlink before it touches containermanagerd,
+            // so it can succeed with no App Group at all. Only the fallback
+            // ladder needs one.
             var rejection: Int64 = -1
-            for signedGroup in signedGroups {
-                var handle = worse_query(target, signedGroup, false, false)
-                if handle == -4, let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: signedGroup) {
-                    // The exploit swaps Library/Caches for a symlink, so a container
-                    // without Library fails until the directory exists.
-                    try? FileManager.default.createDirectory(at: root.appendingPathComponent("Library/Caches"),
-                                                             withIntermediateDirectories: true)
-                    handle = worse_query(target, signedGroup, false, false)
+            if signedGroups.isEmpty {
+                rejection = worse_query(target, "", false, false)
+            } else {
+                for signedGroup in signedGroups {
+                    var handle = worse_query(target, signedGroup, false, false)
+                    if handle == -4, let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: signedGroup) {
+                        // The fallback swaps Library/Caches for a symlink, so a
+                        // container without Library fails until it exists.
+                        try? FileManager.default.createDirectory(at: root.appendingPathComponent("Library/Caches"),
+                                                                 withIntermediateDirectories: true)
+                        handle = worse_query(target, signedGroup, false, false)
+                    }
+                    if handle >= 0 { return handle }
+                    rejection = handle
                 }
-                if handle >= 0 { return handle }
-                rejection = handle
             }
             if rejection == -1 {
                 throw GestaltFailure("The signed app has no usable App Group. Enable its App Group capability and sign it again.")
             }
             throw GestaltFailure("MobileGestalt access was denied. Check the OS version and App Group signing.")
             #endif
-        }, release: { worse_query_release($0) }, writeData: { data, url in
-            if let link = worse_query_hardlink_path() { try data.write(to: URL(fileURLWithPath: link)) }
-            else { try data.write(to: url) }
-        }, eventSink: { text in
+        }, release: { worse_query_release($0) }, eventSink: { text in
             NotificationCenter.default.post(name: Notification.Name("GestaltX.worse_query.log"), object: nil,
                                             userInfo: ["message": text])
         })
