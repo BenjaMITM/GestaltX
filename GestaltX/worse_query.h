@@ -32,6 +32,10 @@
 
 int64_t worse_query(NSString *path, NSString *group, bool alt_flags, bool create_dir);
 void worse_query_release(int64_t handle);
+
+// Non-nil only after worse_query() took the hardlink route (handle 0). It is a
+// path in tmp that resolves to the same inode as the target and is the path
+// every read and write must use for the duration of that access scope.
 NSString *worse_query_hardlink_path(void);
 
 #endif /* worse_query_h */
