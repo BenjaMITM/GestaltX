@@ -353,6 +353,7 @@ actor GestaltFileStore {
     private let writeData: @Sendable (Data, URL) throws -> Void
     private let removeBackupItem: @Sendable (URL) throws -> Void
     private let eventSink: @Sendable (String) -> Void
+    private var accessURL: URL?
 
     init(deviceURL: URL, backupDirectory: URL, deviceID: String,
          acquire: @escaping @Sendable () throws -> Int64,
@@ -365,18 +366,25 @@ actor GestaltFileStore {
         self.removeBackupItem = removeBackupItem
     }
 
-    private func withAccess<T>(_ operation: () throws -> T) throws -> T {
-        eventSink("Access: requesting sandbox extension")
-        let handle = try acquire()
-        guard handle >= 0 else { throw GestaltFailure("MobileGestalt access was denied. Check the OS version and App Group signing.") }
-        defer { release(handle); eventSink("Access: extension scope ended") }
-        do { return try operation() }
-        catch { eventSink("Access operation failed: " + error.localizedDescription); throw error }
-    }
+    private var readURL: URL { accessURL ?? deviceURL }
+
+        private func withAccess<T>(_ operation: () throws -> T) throws -> T {
+            eventSink("Access: requesting sandbox extension")
+            let handle = try acquire()
+            guard handle >= 0 else { throw GestaltFailure("MobileGestalt access was denied. Check the OS version and App Group signing.") }
+            // The hardlink route returns 0 and consumes no extension, handing back
+            // a tmp path to the same inode. Every read and write in this scope has
+            // to use that path, because the original directory is not readable
+            // without the extension we did not consume.
+            if let link = worse_query_hardlink_path() { accessURL = URL(fileURLWithPath: link) }
+            defer { release(handle); accessURL = nil; eventSink("Access: extension scope ended") }
+            do { return try operation() }
+            catch { eventSink("Access operation failed: " + error.localizedDescription); throw error }
+        }
 
     func loadDevice() throws -> DocumentSnapshot {
         try withAccess {
-            let data = try Data(contentsOf: deviceURL)
+            let data = try Data(contentsOf: readURL)
             eventSink("Read: \(data.count) bytes; validating plist")
             let document = try GestaltDocument(data: data)
             let originals = try loadOriginals(for: document)
@@ -611,7 +619,7 @@ actor GestaltFileStore {
 
     func backup(_ snapshot: DocumentSnapshot) throws {
         if snapshot.source == .device {
-            _ = try withAccess { try saveBackup(Data(contentsOf: deviceURL), source: .device, reason: "Manual backup") }
+            _ = try withAccess { try saveBackup(Data(contentsOf: readURL), source: .device, reason: "Manual backup") }
         } else { try saveBackup(snapshot.data, source: .local, reason: "Manual backup") }
     }
 
@@ -683,7 +691,7 @@ actor GestaltFileStore {
     }
 
     private func currentData(matching expected: DocumentSnapshot) throws -> Data {
-        let current = try Data(contentsOf: deviceURL)
+        let current = try Data(contentsOf: readURL)
         guard current == expected.data else { throw GestaltFailure("MobileGestalt changed since it was loaded. Refresh before applying your edits.") }
         return current
     }
@@ -811,9 +819,9 @@ actor GestaltFileStore {
                 // Atomic replacement needs directory-create access which some extensions lack.
                 // Keep the device file's existing inode; backups are already durable.
                 eventSink("Write: \(output.count) bytes")
-                try writeData(output, deviceURL)
+                try writeData(output, readURL)
                 eventSink("Readback: comparing full plist and value types")
-                let readback = try Data(contentsOf: deviceURL)
+                let readback = try Data(contentsOf: readURL)
                 guard try edited.matches(GestaltDocument(data: readback)) else { throw GestaltFailure("The write did not match the readback.") }
                 eventSink("Readback: verified")
                 return DocumentSnapshot(data: readback, document: edited, source: .device, name: expected.name, originals: originals.fields, cachedOptionsOriginal: originals.cachedOptions, wapiOriginal: originals.wapi)
@@ -821,8 +829,8 @@ actor GestaltFileStore {
                 eventSink("Write/readback failed: " + error.localizedDescription)
                 eventSink("Recovery: restoring previous bytes")
                 do {
-                    try current.write(to: deviceURL)
-                    guard try Data(contentsOf: deviceURL) == current else { throw GestaltFailure("The original file could not be restored.") }
+                    try current.write(to: readURL)
+                    guard try Data(contentsOf: readURL) == current else { throw GestaltFailure("The original file could not be restored.") }
                 } catch { throw GestaltFailure("Write verification and recovery failed. Keep the backup and recover the device file before trying again.") }
                 eventSink("Recovery: previous bytes restored and verified")
                 throw GestaltFailure("The write failed. The previous file was restored and verified.")
