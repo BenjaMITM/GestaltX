@@ -6,12 +6,12 @@
 #import <mach-o/getsect.h>
 #import <string.h>
 
-static NSData *GXCopySection(const struct mach_header_64 *header, intptr_t slide,
+static NSData *GXCopySection(const struct mach_header_64 *header,
                              const char *segment, const char *name, uint64_t *address) {
     // getsectiondata() already returns the slid runtime address, so no slide math.
     unsigned long size = 0;
     void *data = getsectiondata(header, segment, name, &size);
-    if (!data || !size || size > 32 * 1024 * 1024) return nil;
+    if (!data || !size || size > 32UL * 1024UL * 1024UL) return nil;
     if (address) *address = (uint64_t)(uintptr_t)data;
     return [NSData dataWithBytes:data length:(NSUInteger)size];
 }
@@ -31,13 +31,12 @@ NSDictionary<NSString *, id> *GXCopyMobileGestaltImage(void) {
             if (!name || strcmp(name, path)) continue;
             const struct mach_header_64 *header = (const void *)_dyld_get_image_header(i);
             if (!header || header->magic != MH_MAGIC_64) return;
-            intptr_t slide = _dyld_get_image_vmaddr_slide(i);
             uint64_t stringAddress = 0;
-            NSData *strings = GXCopySection(header, slide, "__TEXT", "__cstring", &stringAddress);
+            NSData *strings = GXCopySection(header, "__TEXT", "__cstring", &stringAddress);
             NSMutableArray<NSData *> *constants = [NSMutableArray array];
             const char *segments[] = {"__AUTH_CONST", "__DATA_CONST", "__DATA"};
             for (size_t j = 0; j < sizeof(segments) / sizeof(segments[0]); j++) {
-                NSData *data = GXCopySection(header, slide, segments[j], "__const", NULL);
+                NSData *data = GXCopySection(header, segments[j], "__const", NULL);
                 if (data) [constants addObject:data];
             }
             if (strings && constants.count) {
