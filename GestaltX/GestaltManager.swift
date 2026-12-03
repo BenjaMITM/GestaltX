@@ -72,7 +72,10 @@ final class GestaltManager: ObservableObject {
             }
             throw GestaltFailure("MobileGestalt access was denied. Check the OS version and App Group signing.")
             #endif
-        }, release: { worse_query_release($0) }, eventSink: { text in
+        }, release: { worse_query_release($0) }, writeData: { data, url in
+            if let link = worse_query_hardlink_path() { try data.write(to: URL(fileURLWithPath: link)) }
+            else { try data.write(to: url) }
+        }, eventSink: { text in
             NotificationCenter.default.post(name: Notification.Name("GestaltX.worse_query.log"), object: nil,
                                             userInfo: ["message": text])
         })
